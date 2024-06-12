@@ -20,8 +20,8 @@ class ReActAgentTest(unittest.TestCase):
 
     def test_react_agent(self):
         """Test demo reAct agent."""
-        instance: Agent = AgentManager().get_instance_obj('react_agent')
-        output_object: OutputObject = instance.run(input='分析下巴菲特减持比亚迪的原因')
+        instance: Agent = AgentManager().get_instance_obj('demo_react_agent')
+        output_object: OutputObject = instance.run(input='黄金和沪深300的价格分别是多少')
 
 
 if __name__ == '__main__':

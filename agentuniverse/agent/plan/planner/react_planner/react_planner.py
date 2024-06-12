@@ -6,7 +6,7 @@
 # @Email   : wangchongshi.wcs@antgroup.com
 # @FileName: react_planner.py
 from langchain_core.chat_history import InMemoryChatMessageHistory
-from langchain.agents import AgentExecutor, create_react_agent
+from langchain.agents import AgentExecutor, create_react_agent, create_structured_chat_agent
 from langchain.tools import Tool as LangchainTool
 
 from agentuniverse.agent.action.tool.tool import Tool
@@ -44,18 +44,18 @@ class ReActPlanner(Planner):
 
         llm: LLM = self.handle_llm(agent_model)
 
-        self.tools = self.acquire_tools(agent_model.action)
+        tools = self.acquire_tools(agent_model.action)
 
         prompt: Prompt = self.handle_prompt(agent_model, planner_input)
         process_llm_token(llm, prompt.as_langchain(), agent_model.profile, planner_input)
 
         chat_history = memory.as_langchain().chat_memory if memory else InMemoryChatMessageHistory()
 
-        agent = create_react_agent(llm.as_langchain(), self.tools, prompt.as_langchain())
+        agent = create_react_agent(llm.as_langchain(), tools, prompt.as_langchain())
+        agent_executor = AgentExecutor(agent=agent, tools=tools, verbose=True)
 
-        agent_executor = AgentExecutor(agent=agent, tools=self.tools, verbose=True)
-
-        return agent_executor.invoke(input=planner_input, memory=memory.as_langchain() if memory else None)
+        return agent_executor.invoke(input=planner_input, memory=memory.as_langchain() if memory else None,
+                                     chat_history=chat_history)
 
     @staticmethod
     def acquire_tools(action) -> list[LangchainTool]:
@@ -76,9 +76,10 @@ class ReActPlanner(Planner):
             ChatPrompt: The chat prompt instance.
         """
         lc_tools_str: str = ''
-        for lc_tool in self.tools:
+        tools = self.acquire_tools(agent_model.action)
+        for lc_tool in self.acquire_tools(agent_model.action):
             lc_tools_str += "tool name:" + lc_tool.name + " " + "tool description:" + lc_tool.description + '\n'
-        lc_tool_names = "|".join([lc_tool.name for lc_tool in self.tools])
+        lc_tool_names = "|".join([lc_tool.name for lc_tool in tools])
         planner_input['tool_names'] = lc_tool_names
         planner_input['tools'] = lc_tools_str
         planner_input['agent_scratchpad'] = ''
