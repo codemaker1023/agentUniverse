@@ -18,4 +18,4 @@ instruction: |
   请用中文回答，需要回答的问题是: {input}
 metadata:
   type: 'PROMPT'
-  version: host_agent.cn
+  version: discussion_group_agent.cn

@@ -1,35 +1,33 @@
 # !/usr/bin/env python3
 # -*- coding:utf-8 -*-
 
-# @Time    : 2024/6/6 22:05
+# @Time    : 2024/10/30 20:02
 # @Author  : wangchongshi
 # @Email   : wangchongshi.wcs@antgroup.com
-# @FileName: host_agent.py
+# @FileName: discussion_group_template.py
 from collections import deque
-from typing import Any
+from typing import Optional
 
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.runnables import RunnableSerializable
 
-from agentuniverse.agent.agent import Agent
 from agentuniverse.agent.agent_manager import AgentManager
 from agentuniverse.agent.input_object import InputObject
 from agentuniverse.agent.memory.memory import Memory
 from agentuniverse.agent.output_object import OutputObject
+from agentuniverse.agent.template.agent_template import AgentTemplate
+from agentuniverse.base.config.component_configer.configers.agent_configer import AgentConfiger
 from agentuniverse.base.util.agent_util import assemble_memory_output, assemble_memory_input
 from agentuniverse.base.util.common_util import stream_output
 from agentuniverse.base.util.logging.logging_util import LOGGER
 from agentuniverse.base.util.prompt_util import process_llm_token
 from agentuniverse.llm.llm import LLM
 from agentuniverse.prompt.chat_prompt import ChatPrompt
-from agentuniverse.prompt.prompt import Prompt
-from agentuniverse.prompt.prompt_manager import PromptManager
-from agentuniverse.prompt.prompt_model import AgentPromptModel
-
-default_round = 2
 
 
-class HostAgent(Agent):
+class DiscussionGroupTemplate(AgentTemplate):
+    participant_names: Optional[list[str]] = None
+    total_round: int = 2
+    topic: Optional[str] = None
 
     def input_keys(self) -> list[str]:
         """Return the input keys of the Agent."""
@@ -40,61 +38,37 @@ class HostAgent(Agent):
         return ['output']
 
     def parse_input(self, input_object: InputObject, agent_input: dict) -> dict:
-        """Agent parameter parsing.
-
-        Args:
-            input_object(InputObject): input parameters passed by the user.
-            agent_input(dict): agent input preparsed by the agent.
-        Returns:
-            dict: agent input parsed from `input_object` by the user.
-        """
-        agent_input['input'] = input_object.get_data('input')
-        agent_input['participants'] = input_object.get_data('participants')
-        agent_input['total_round'] = input_object.get_data('total_round')
+        agent_input['input'] = input_object.get_data('input') or self.topic
+        agent_input['participants'] = self.participant_names
+        agent_input['total_round'] = self.total_round
         return agent_input
 
-    def parse_result(self, planner_result: dict) -> dict:
-        """Planner result parser.
+    def parse_result(self, agent_result: dict) -> dict:
+        return agent_result
 
-        Args:
-            planner_result(dict): Planner result
-        Returns:
-            dict: Agent result object.
-        """
-        return planner_result
+    def execute(self, input_object: InputObject, agent_input: dict, **kwargs) -> dict:
+        participant_agents = self.generate_participant_agents()
+        return self.agents_run(participant_agents, agent_input, input_object)
 
-    def execute(self, input_object: InputObject, agent_input: dict) -> dict:
-        agent_profile = self.agent_model.profile
-        # generate participant agents
-        participant_agents = self.generate_participant_agents(agent_profile)
-        # invoke agents
-        return self.agents_run(participant_agents, agent_profile, agent_input, input_object)
-
-    @staticmethod
-    def generate_participant_agents(agent_profile_config: dict) -> dict:
-        """Generate participant agents."""
-        participant = agent_profile_config.get('discussion_participant', {})
-        participant_names = participant.get('name', [])
-        if len(participant_names) == 0:
-            raise NotImplementedError
+    def generate_participant_agents(self) -> dict:
+        if len(self.participant_names) == 0:
+            raise ValueError("The participant agents is empty.")
         agents = dict()
-        for participant_name in participant_names:
+        for participant_name in self.participant_names:
             agents[participant_name] = AgentManager().get_instance_obj(participant_name)
         return agents
 
-    def agents_run(self, participant_agents: dict, agent_profile_config: dict,
-                   agent_input: dict, input_object: InputObject) -> dict:
+    def agents_run(self, participant_agents: dict, agent_input: dict, input_object: InputObject) -> dict:
         """ Invoke the participant agents and host agent.
 
         Args:
             participant_agents (dict): Participant agents.
-            agent_profile_config (dict): Agent profile config.
             agent_input (dict): Agent input object.
             input_object (InputObject): The input parameters passed by the user.
         Returns:
             dict: The agent result.
         """
-        total_round: int = agent_profile_config.get('discussion_round', default_round)
+        total_round: int = self.total_round
         LOGGER.info(f"The topic of discussion is {agent_input.get('input')}")
         LOGGER.info(f"The participant agents are {'|'.join(participant_agents.keys())}")
 
@@ -136,7 +110,7 @@ class HostAgent(Agent):
                                                             shared_memory_list)
 
                 # add to the stream queue.
-                stream_output(input_object, {"data": {
+                stream_output(input_object.get_data('output_stream'), {"data": {
                     'output': current_output,
                     "agent_info": self.agent_model.info
                 }, "type": "participant_agent"})
@@ -168,7 +142,7 @@ class HostAgent(Agent):
 
         llm: LLM = self.process_llm()
 
-        prompt: ChatPrompt = self.handle_prompt(agent_input)
+        prompt: ChatPrompt = self.process_prompt(agent_input)
         process_llm_token(llm, prompt.as_langchain(), self.agent_model.profile, agent_input)
 
         memory_messages = assemble_memory_input(memory, agent_input)
@@ -185,53 +159,13 @@ class HostAgent(Agent):
         LOGGER.info(f"Discussion summary is: {res}")
         return {**agent_input, 'output': res, 'chat_history': memory_messages}
 
-    def handle_prompt(self, agent_input: dict) -> ChatPrompt:
-        """Prompt module processing.
-
-        Args:
-            agent_input (dict): Agent input object.
-        Returns:
-            ChatPrompt: The chat prompt instance.
-        """
-        profile: dict = self.agent_model.profile
-
-        profile_prompt_model: AgentPromptModel = AgentPromptModel(introduction=profile.get('introduction'),
-                                                                  target=profile.get('target'),
-                                                                  instruction=profile.get('instruction'))
-
-        # get the prompt by the prompt version
-        prompt_version: str = profile.get('prompt_version')
-        version_prompt: Prompt = PromptManager().get_instance_obj(prompt_version)
-
-        if version_prompt is None and not profile_prompt_model:
-            raise Exception("Either the `prompt_version` or `introduction & target & instruction`"
-                            " in agent profile configuration should be provided.")
-        if version_prompt:
-            version_prompt_model: AgentPromptModel = AgentPromptModel(
-                introduction=getattr(version_prompt, 'introduction', ''),
-                target=getattr(version_prompt, 'target', ''),
-                instruction=getattr(version_prompt, 'instruction', ''))
-            profile_prompt_model = profile_prompt_model + version_prompt_model
-
-        chat_prompt = ChatPrompt().build_prompt(profile_prompt_model, ['introduction', 'target', 'instruction'])
-        image_urls: list = agent_input.pop('image_urls', []) or []
-        if image_urls:
-            chat_prompt.generate_image_prompt(image_urls)
-        return chat_prompt
-
-    def invoke_chain(self, chain: RunnableSerializable[Any, str], agent_input: dict, input_object: InputObject):
-
-        if not input_object.get_data('output_stream'):
-            res = chain.invoke(input=agent_input)
-            return res
-        result = []
-        for token in chain.stream(input=agent_input):
-            stream_output(input_object, {
-                'type': 'token',
-                'data': {
-                    'chunk': token,
-                    'agent_info': self.agent_model.info
-                }
-            })
-            result.append(token)
-        return "".join(result)
+    def initialize_by_component_configer(self, component_configer: AgentConfiger) -> 'DiscussionGroupTemplate':
+        super().initialize_by_component_configer(component_configer)
+        if self.agent_model.profile.get('topic'):
+            self.topic = self.agent_model.profile.get('topic')
+        if self.agent_model.profile.get('participant_names'):
+            self.participant_names = self.agent_model.profile.get('participant_names')
+        if self.agent_model.profile.get('total_round'):
+            self.total_round = self.agent_model.profile.get('total_round')
+        self.prompt_version = self.agent_model.profile.get('prompt_version', 'discussion_group_agent.cn')
+        return self

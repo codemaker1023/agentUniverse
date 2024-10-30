@@ -18,4 +18,4 @@ instruction: |
   Please answer in English, the question to be answered is: {input}
 metadata:
   type: 'PROMPT'
-  version: host_agent.en
+  version: discussion_group_agent.en

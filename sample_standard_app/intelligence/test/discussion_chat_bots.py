@@ -9,11 +9,11 @@ from agentuniverse.base.agentuniverse import AgentUniverse
 from agentuniverse.agent.agent import Agent
 from agentuniverse.agent.agent_manager import AgentManager
 
-AgentUniverse().start(config_path='../../../config/config.toml')
+AgentUniverse().start(config_path='../../config/config.toml')
 
 
 def chat(question: str):
-    instance: Agent = AgentManager().get_instance_obj('host_agent')
+    instance: Agent = AgentManager().get_instance_obj('discussion_group_agent')
     instance.run(input=question)
 
 
