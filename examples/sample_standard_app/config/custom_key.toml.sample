@@ -34,6 +34,7 @@ DEEPSEEK_PROXY = ''
 #WenXin default name: default_wenxin_llm
 QIANFAN_AK=''
 QIANFAN_SK=''
+QIANFAN_API_KEY=''
 
 #Ollama default name: default_ollama_llm
 OLLAMA_BASE_URL='http://localhost:11434/v1'
@@ -66,7 +67,7 @@ GOOGLE_PROXY=''
 #Google search
 SERPER_API_KEY=''
 
-#bing seacrh
+#bing search
 BING_SUBSCRIPTION_KEY=''
 
 #search.io api
